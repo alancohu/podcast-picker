@@ -25,8 +25,8 @@
   <div class="card">
     <h2>1. 加载播客目录（支持连续加载多个播客混选）</h2>
     <div class="row">
-      <input type="text" id="podcastName" placeholder="播客名称（例如：同志人生18招）" />
-      <input type="text" id="rssUrl" placeholder="粘贴 RSS 链接（http 或 https 均可）" />
+      <input type="text" id="podcastName" placeholder="播客名称" />
+      <input type="text" id="rssUrl" placeholder="粘贴 RSS 链接" />
       <button class="primary" onclick="loadRSS()">加载目录</button>
     </div>
     <div class="row" id="toolbar" style="display:none;">
@@ -41,7 +41,7 @@
   <div class="card">
     <h2>2. 待转写篮子 <span class="badge" id="basketCount">已选 0 集</span></h2>
     <div class="row">
-      <button class="primary" onclick="copyPayload()">📋 一键复制任务清单（去私有仓库 Actions 粘贴）</button>
+      <button class="primary" onclick="copyPayload()">📋 一键复制任务清单</button>
       <button onclick="clearBasket()">清空篮子</button>
     </div>
     <textarea id="payloadBox" readonly placeholder="勾选集数加入篮子后，这里会自动生成打包好的清单..."></textarea>
@@ -52,34 +52,36 @@
     let basket = [];
 
     async function fetchXMLText(rss) {
-      const proxies = [
-        `https://allorigins.win{encodeURIComponent(rss)}`,
-        `https://corsproxy.io{encodeURIComponent(rss)}`,
-        `https://codetabs.com{encodeURIComponent(rss)}`
+      const encoded = encodeURIComponent(rss);
+      const urls = [
+        rss,
+        `https://allorigins.win{encoded}`,
+        `https://corsproxy.io{encoded}`,
+        `https://codetabs.com{encoded}`
       ];
-      for (const proxyUrl of proxies) {
+      for (const target of urls) {
         try {
-          const res = await fetch(proxyUrl);
+          const res = await fetch(target);
           if (res.ok) {
             const txt = await res.text();
-            if (txt.includes('<item')) return txt;
+            if (txt && txt.includes('<item')) return txt;
           }
         } catch (e) {}
       }
-      throw new Error('所有代理通道均无法读取该 RSS');
+      throw new Error('网络代理繁忙或链接无法访问');
     }
 
     async function loadRSS() {
       const pName = document.getElementById('podcastName').value.trim();
-      let rss = document.getElementById('rssUrl').value.trim();
+      const rss = document.getElementById('rssUrl').value.trim();
       if (!pName || !rss) return alert('请先填写播客名称和 RSS 链接！');
-      document.getElementById('status').innerText = '正在高速拉取完整目录，请稍候...';
+      document.getElementById('status').innerText = '正在拉取完整目录，请稍候...';
       try {
         const xmlText = await fetchXMLText(rss);
         const parser = new DOMParser();
         const xmlDoc = parser.parseFromString(xmlText, "text/xml");
         const items = Array.from(xmlDoc.querySelectorAll("item"));
-        
+
         currentEpisodes = items.reverse().map(item => {
           const titleEl = item.querySelector("title");
           const encEl = item.querySelector("enclosure");
@@ -90,12 +92,12 @@
         }).filter(x => x.url);
 
         if (!currentEpisodes.length) throw new Error('未解析到有效音频集数');
-        document.getElementById('status').innerText = `✅ 成功加载《${pName}》，共 ${currentEpisodes.length} 集（已按从旧到新排列）。`;
+        document.getElementById('status').innerText = `✅ 成功加载《${pName}》，共 ${currentEpisodes.length} 集。`;
         document.getElementById('toolbar').style.display = 'flex';
         document.getElementById('epList').style.display = 'block';
         renderList();
       } catch (err) {
-        document.getElementById('status').innerText = '加载失败：' + err.message + '，请检查链接或稍后再试。';
+        document.getElementById('status').innerText = '加载失败：' + err.message;
       }
     }
 
@@ -139,7 +141,7 @@
       const val = document.getElementById('payloadBox').value;
       if (!val) return alert('篮子还是空的！');
       navigator.clipboard.writeText(val);
-      alert('✅ 已复制任务清单！现在去私有仓库 Actions 选择目标文件并粘贴即可。');
+      alert('✅ 已复制任务清单！');
     }
   </script>
 </body>
