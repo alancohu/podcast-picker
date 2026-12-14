@@ -17,8 +17,9 @@
     .ep-list { max-height: 360px; overflow-y: auto; border: 1px solid #d0d7de; border-radius: 6px; padding: 8px; }
     .ep-item { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid #f0f0f0; font-size: 14px; }
     .ep-item:last-child { border-bottom: none; }
-    textarea { width: 100%; height: 110px; box-sizing: border-box; font-family: monospace; font-size: 12px; padding: 8px; border: 1px solid #d0d7de; border-radius: 6px; }
+    textarea { width: 100%; height: 100px; box-sizing: border-box; font-family: monospace; font-size: 12px; padding: 8px; border: 1px solid #d0d7de; border-radius: 6px; }
     .badge { background: #ddf4ff; color: #0969da; padding: 2px 8px; border-radius: 12px; font-size: 13px; }
+    .fallback-box { background: #fff8c5; border: 1px solid #d4a72c; padding: 12px; border-radius: 6px; margin-bottom: 10px; display: none; }
   </style>
 </head>
 <body>
@@ -28,7 +29,17 @@
       <input type="text" id="podcastName" placeholder="播客名称" />
       <input type="text" id="rssUrl" placeholder="粘贴 RSS 链接" />
       <button class="primary" onclick="loadRSS()">加载目录</button>
+      <button onclick="openRssTab()">🔗 在新标签页打开 RSS</button>
     </div>
+
+    <div class="fallback-box" id="fallbackBox">
+      <div style="font-size:13px;margin-bottom:6px;color:#6e5400;">
+        ⚠️ 浏览器跨域限制无法直接拉取此 RSS。请点上方 <b>「在新标签页打开 RSS」</b>，在打开的页面按 <b>Ctrl+A 全选 -> Ctrl+C 复制</b>，粘贴到下方框内即可瞬间解析：
+      </div>
+      <textarea id="rawXmlInput" placeholder="在此粘贴 RSS 网页里的全部代码内容..."></textarea>
+      <button class="primary" style="margin-top:6px;" onclick="parseFromRawText()">解析粘贴的 RSS 内容</button>
+    </div>
+
     <div class="row" id="toolbar" style="display:none;">
       <button onclick="toggleAll(true)">全选</button>
       <button onclick="toggleAll(false)">取消全选</button>
@@ -51,53 +62,60 @@
     let currentEpisodes = [];
     let basket = [];
 
-    async function fetchXMLText(rss) {
-      const encoded = encodeURIComponent(rss);
-      const urls = [
-        rss,
-        `https://allorigins.win{encoded}`,
-        `https://corsproxy.io{encoded}`,
-        `https://codetabs.com{encoded}`
-      ];
-      for (const target of urls) {
-        try {
-          const res = await fetch(target);
-          if (res.ok) {
-            const txt = await res.text();
-            if (txt && txt.includes('<item')) return txt;
-          }
-        } catch (e) {}
-      }
-      throw new Error('网络代理繁忙或链接无法访问');
+    function openRssTab() {
+      const rss = document.getElementById('rssUrl').value.trim();
+      if (!rss) return alert('请先粘贴 RSS 链接！');
+      window.open(rss, '_blank');
+    }
+
+    function parseXmlAndRender(xmlText, pName) {
+      const parser = new DOMParser();
+      const xmlDoc = parser.parseFromString(xmlText, "text/xml");
+      const items = Array.from(xmlDoc.querySelectorAll("item"));
+
+      currentEpisodes = items.reverse().map(item => {
+        const titleEl = item.querySelector("title");
+        const encEl = item.querySelector("enclosure");
+        const linkEl = item.querySelector("link");
+        const title = titleEl ? titleEl.textContent.trim() : "未命名集数";
+        const url = encEl && encEl.getAttribute("url") ? encEl.getAttribute("url") : (linkEl ? linkEl.textContent.trim() : "");
+        return { podcast: pName, title, url };
+      }).filter(x => x.url);
+
+      if (!currentEpisodes.length) throw new Error('未解析到有效音频集数');
+      document.getElementById('fallbackBox').style.display = 'none';
+      document.getElementById('status').innerText = `✅ 成功加载《${pName}》，共 ${currentEpisodes.length} 集。`;
+      document.getElementById('toolbar').style.display = 'flex';
+      document.getElementById('epList').style.display = 'block';
+      renderList();
     }
 
     async function loadRSS() {
       const pName = document.getElementById('podcastName').value.trim();
       const rss = document.getElementById('rssUrl').value.trim();
       if (!pName || !rss) return alert('请先填写播客名称和 RSS 链接！');
-      document.getElementById('status').innerText = '正在拉取完整目录，请稍候...';
+      document.getElementById('status').innerText = '正在尝试直接连接 RSS...';
       try {
-        const xmlText = await fetchXMLText(rss);
-        const parser = new DOMParser();
-        const xmlDoc = parser.parseFromString(xmlText, "text/xml");
-        const items = Array.from(xmlDoc.querySelectorAll("item"));
-
-        currentEpisodes = items.reverse().map(item => {
-          const titleEl = item.querySelector("title");
-          const encEl = item.querySelector("enclosure");
-          const linkEl = item.querySelector("link");
-          const title = titleEl ? titleEl.textContent.trim() : "未命名集数";
-          const url = encEl && encEl.getAttribute("url") ? encEl.getAttribute("url") : (linkEl ? linkEl.textContent.trim() : "");
-          return { podcast: pName, title, url };
-        }).filter(x => x.url);
-
-        if (!currentEpisodes.length) throw new Error('未解析到有效音频集数');
-        document.getElementById('status').innerText = `✅ 成功加载《${pName}》，共 ${currentEpisodes.length} 集。`;
-        document.getElementById('toolbar').style.display = 'flex';
-        document.getElementById('epList').style.display = 'block';
-        renderList();
+        const res = await fetch(rss);
+        if (!res.ok) throw new Error('跨域拦截');
+        const xmlText = await res.text();
+        parseXmlAndRender(xmlText, pName);
       } catch (err) {
-        document.getElementById('status').innerText = '加载失败：' + err.message;
+        document.getElementById('status').innerText = '';
+        document.getElementById('fallbackBox').style.display = 'block';
+      }
+    }
+
+    function parseFromRawText() {
+      const pName = document.getElementById('podcastName').value.trim();
+      const raw = document.getElementById('rawXmlInput').value.trim();
+      if (!pName) return alert('请先填写播客名称！');
+      if (!raw) return alert('请先粘贴 RSS 内容！');
+      try {
+        parseXmlAndRender(raw, pName);
+        document.getElementById('rawXmlInput').value = '';
+      } catch (e) {
+        alert('解析失败，请确认完整复制了 RSS 页面里的所有代码内容。');
       }
     }
 
